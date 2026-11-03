@@ -1,6 +1,6 @@
 services:
   portainer-agent:
-    image: portainer/agent:2.39.5
+    image: portainer/agent:2.45.3
     container_name: portainer-agent
     restart: unless-stopped
     privileged: true
