@@ -361,11 +361,17 @@ The same bot stores allowed command users in SQLite. On startup it seeds that ta
 /whoami
 /users
 /allow <chat_id|@username> [owner]
+/adduser <chat_id|@username> [owner]
 /revoke <chat_id|@username>
 /help
 ```
 
-`/current` returns the current boolean availability state. `/last` returns the last known availability timestamp/source. Authorized users can send normal text or use `/ask` to chat with the local model. `/forget` deletes that Telegram chat's bounded conversation history. `/users`, `/allow`, and `/revoke` are owner-only. `/revoke` will not remove owner rows.
+`/current` returns the current boolean availability state. `/last` returns the last known availability timestamp/source. Authorized users can send normal text or use `/ask` to chat with the local model. `/forget` deletes that Telegram chat's bounded conversation history. `/adduser` is an alias for `/allow`. `/users`, `/allow`, `/adduser`, and `/revoke` are owner-only. `/revoke` will not remove owner rows.
+
+Private chats without access receive guidance instead of a silent response.
+`/whoami` remains available there so users can share their ID with an owner.
+Scoped help includes user-management commands; long command replies are split
+without dropping content. Invalid user identifiers return usage guidance.
 
 Users added by `/allow @username` must first send `/start` to the bot in a
 private chat. Telegram does not provide a private chat ID from a username

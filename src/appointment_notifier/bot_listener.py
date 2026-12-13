@@ -18,6 +18,14 @@ from .a2a import (
     TaskState,
     get_agent_card,
 )
+from .bot_commands import (
+    USER_MANAGEMENT_HELP,
+    access_denied_reply,
+    normalize_command,
+    parse_allow_command,
+    split_reply,
+    split_user_identifier,
+)
 from .config import TelegramAlertSettings
 from .chat import OllamaChatService
 from .store import AlertStore
@@ -30,62 +38,49 @@ TALOS_ROUTING_PATTERN = re.compile(
     re.IGNORECASE,
 )
 
-HELP_TEXT = (
-    "Commands:\n"
+GENERAL_HELP = (
     "/start - show this command list\n"
     "/help [visa|talos] - show command list or topic help\n"
+    "/status - show watcher and system status\n"
+    "/forget - erase your saved conversation history\n"
+)
+
+VISA_COMMANDS = (
+    "Visa & Appointment Commands:\n"
     "/current - show whether the latest known state is available\n"
     "/last - show previous availability timestamp\n"
-    "/status - show watcher and system status\n"
     "/trend - summarize posting history and next likely window\n"
     "/ask <question> - chat with the visa appointment assistant\n"
-    "/forget - erase your saved conversation history\n"
-    "/whoami - show your Telegram identifiers\n"
-    "/users - list allowed users (owner only)\n"
-    "/allow <chat_id|@username> [owner] - add a user (owner only)\n"
-    "/revoke <chat_id|@username> - remove a non-owner user (owner only)\n\n"
-    "Talos & Founders Scout:\n"
-    "/talos <question> - ask about startups, outreach, or Talos Protocol visibility\n"
-    "/campaign <focus> - generate a durable outreach campaign using Temporal swarm on Fedora\n"
-    "/startups [filter] - list discovered startups from AI Founders Lounge\n"
-    "/sync - re-sync and scan recent WhatsApp messages from AI Founders Lounge\n\n"
-    "A2A v1 Task Lifecycle:\n"
+)
+
+TALOS_COMMANDS = (
+    "Talos Protocol & Founder Scout Commands:\n"
+    "/talos <question> (alias: /scout) - ask about startups, outreach, or Talos Protocol visibility\n"
+    "/campaign <focus> (alias: /outreach) - plan startup outreach\n"
+    "/startups [filter] (alias: /founders) - list discovered startups from AI Founders Lounge\n"
+    "/sync - re-sync and scan recent WhatsApp messages from AI Founders Lounge\n"
     "/tasks (or /task list) - view recent A2A tasks and state\n"
     "/task get <id> - inspect task status, messages, and artifacts\n"
     "/task wait <id> - wait for a running task to complete\n"
     "/task cancel <id> - cancel a running task\n"
     "/agentcard - inspect Talos Scout canonical A2A Agent Card\n"
-    "/a2a - view A2A task lifecycle architecture overview\n"
-    "/rpc <json> - run a raw A2A JSON-RPC 2.0 command"
+    "/a2a (alias: /protocol) - view A2A task lifecycle architecture overview\n"
+    "/rpc <json> - run a raw A2A JSON-RPC 2.0 command\n"
 )
 
-HELP_TALOS = (
-    "🚀 **Talos Protocol & Founder Scout Commands:**\n\n"
-    "• `/talos <question>` — Ask the strategic scout questions grounded in AI Founders Lounge chat history.\n"
-    "• `/campaign <focus topic>` — Run a multi-step Temporal swarm workflow to match startups and synthesize tailored outreach strategies.\n"
-    "  *Examples:*\n"
-    "  - `/campaign autonomous agent security`\n"
-    "  - `/campaign decentralized workflows`\n"
-    "  *Examples:*\n"
-    "  - `/talos which startup should I reach out to to get more visibility for talos protocol?`\n"
-    "  - `/talos who is building multi-agent frameworks or swarms?`\n"
-    "  - `/talos draft a message proposing a Talos integration to the founder of [Startup]`\n"
-    "• `/startups [optional search]` — View top startups extracted from the chat, ranked by Talos synergy score (1-5 stars).\n"
-    "• `/sync` — Force an immediate poll & extraction cycle of WhatsApp messages.\n"
-    "• `/tasks` — View recent A2A background tasks and their states.\n"
-    "• `/task get <task_id>` — Inspect task artifacts (e.g. Qdrant vector match sets) and outputs.\n"
-    "• `/task cancel <task_id>` — Cancel a running A2A task.\n"
-    "• `/agentcard` — View Talos Scout v1 canonical Agent Card.\n"
-    "• `/a2a` — View the Talos A2A v1 task execution specification.\n"
-)
-
+HELP_TEXT = f"Commands:\n{GENERAL_HELP}\n{VISA_COMMANDS}\n{TALOS_COMMANDS}{USER_MANAGEMENT_HELP}"
 HELP_VISA = (
-    "📌 **Visa & Appointment Commands:**\n\n"
-    "• `/current` — Check if visa appointment slots are currently open.\n"
-    "• `/last` — See when slots were last open.\n"
-    "• `/trend` — Statistical forecast and historical release windows.\n"
-    "• `/ask <question>` — Ask questions about slots, bulk releases, OFC vs Consular, etc.\n"
+    "Visa bot: @usvisaavaibalitynotifierinbot\n\n"
+    f"{VISA_COMMANDS}\nGeneral commands:\n{GENERAL_HELP}{USER_MANAGEMENT_HELP}"
+    "\nFor Talos and A2A commands, use @talosprotocolaibot."
 )
+HELP_TALOS = (
+    "Talos bot: @talosprotocolaibot\n\n"
+    f"{TALOS_COMMANDS}\nGeneral commands:\n{GENERAL_HELP}{USER_MANAGEMENT_HELP}"
+    "\nFor visa appointment commands, use @usvisaavaibalitynotifierinbot."
+)
+HELP_BY_SCOPE = {"combined": HELP_TEXT, "visa": HELP_VISA, "talos": HELP_TALOS}
+
 
 A2A_SPEC_TEXT = (
     "⚡ **Talos Protocol — A2A v1 Task Execution & Trust Architecture**\n\n"
@@ -198,6 +193,10 @@ class TelegramBotCommandListener:
         chat_id = str(chat.get("id", ""))
         text = (message.get("text") or "").strip()
 
+        parts = text.split(maxsplit=1)
+        command = normalize_command(parts[0]) if parts else ""
+        subquery = parts[1] if len(parts) > 1 else ""
+
         if not self._is_authorized(message, chat_id):
             username = self._first_username(message)
             LOGGER.warning(
@@ -205,6 +204,14 @@ class TelegramBotCommandListener:
                 chat_id,
                 username or "<none>",
             )
+            response = access_denied_reply(
+                command, self._format_identity(message, chat_id) if command == "/whoami" else None,
+                chat.get("type") == "private",
+            )
+            if response and text:
+                await asyncio.to_thread(self._api_json, "sendMessage", {
+                    "chat_id": chat_id, "text": response,
+                })
             return
         if chat.get("type") == "private":
             username = (message.get("from") or {}).get("username")
@@ -222,11 +229,7 @@ class TelegramBotCommandListener:
                     await self._handle_voice_update(chat_id, voice)
             return
 
-        parts = text.split()
-        command = parts[0].split("@")[0].lower()
-        subquery = text.partition(" ")[2].strip()
-
-        if self.scope != "combined":
+        if self.scope != "combined" and command not in {"/start", "/help"}:
             scoped_response = self._scope_response(command, text)
             if scoped_response is not None:
                 await asyncio.to_thread(self._api_json, "sendMessage", {
@@ -240,13 +243,15 @@ class TelegramBotCommandListener:
                 return
 
         if command in {"/start", "/help"}:
-            sub_lower = subquery.lower()
+            sub_lower = subquery.lower() if command == "/help" or self.scope == "combined" else ""
             if sub_lower in {"talos", "scout", "startup", "startups"}:
                 response = HELP_TALOS
             elif sub_lower in {"visa", "slot", "slots", "appointment"}:
                 response = HELP_VISA
             else:
-                response = HELP_TEXT
+                response = HELP_BY_SCOPE[self.scope]
+                if command == "/help" and sub_lower:
+                    response = "Usage: /help [visa|talos]\n\n" + response
         elif command in {"/talos", "/scout"}:
             await self._dispatch_a2a_streaming(chat_id, subquery, domain="talos")
             return
@@ -308,19 +313,18 @@ class TelegramBotCommandListener:
             else:
                 response = await self._smart_chat(chat_id, text)
 
-        await asyncio.to_thread(
-            self._api_json,
-            "sendMessage",
-            {
-                "chat_id": chat_id,
-                "text": response[:4096],
-                "disable_web_page_preview": "true",
-            },
-        )
+        for chunk in split_reply(response):
+            await asyncio.to_thread(
+                self._api_json,
+                "sendMessage",
+                {
+                    "chat_id": chat_id,
+                    "text": chunk,
+                    "disable_web_page_preview": "true",
+                },
+            )
 
     def _scope_response(self, command: str, text: str) -> str | None:
-        if command in {"/start", "/help"}:
-            return HELP_VISA if self.scope == "visa" else HELP_TALOS
         if self.scope == "visa":
             talos_commands = {
                 "/talos", "/scout", "/a2a", "/protocol", "/agentcard",
@@ -1073,12 +1077,10 @@ class TelegramBotCommandListener:
         return "\n".join(lines)
 
     def _allow_user(self, text: str) -> str:
-        parts = text.split()
-        if len(parts) < 2:
-            return "Usage: /allow <chat_id|@username> [owner]"
-        identifier = parts[1]
-        owner = any(part.lower() == "owner" for part in parts[2:])
-        chat_id, username = self._split_identifier(identifier)
+        try:
+            chat_id, username, owner = parse_allow_command(text)
+        except ValueError:
+            return "Usage: /allow <chat_id|@username> [owner] (alias: /adduser)"
         self.store.ensure_bot_user(chat_id=chat_id, username=username, is_owner=owner)
         label = f"@{username}" if username else chat_id
         suffix = " as owner" if owner else ""
@@ -1088,7 +1090,12 @@ class TelegramBotCommandListener:
         parts = text.split()
         if len(parts) != 2:
             return "Usage: /revoke <chat_id|@username>"
-        removed = self.store.remove_bot_user(parts[1])
+        try:
+            user_chat_id, username = split_user_identifier(parts[1])
+        except ValueError:
+            return "Usage: /revoke <chat_id|@username>"
+        identifier = f"@{username}" if username else user_chat_id
+        removed = self.store.remove_bot_user(identifier)
         if not removed:
             return "No non-owner user was removed."
         return f"Revoked {parts[1]}."
@@ -1137,9 +1144,4 @@ class TelegramBotCommandListener:
 
     @staticmethod
     def _split_identifier(identifier: str) -> tuple[str | None, str | None]:
-        cleaned = identifier.strip()
-        if not cleaned:
-            raise ValueError("identifier is required")
-        if cleaned.startswith("@") or not cleaned.lstrip("-").isdigit():
-            return None, TelegramBotCommandListener._normalize_username(cleaned)
-        return cleaned, None
+        return split_user_identifier(identifier)
