@@ -1,6 +1,6 @@
 import unittest
 from appointment_notifier.bot_commands import (
-    USER_MANAGEMENT_HELP, access_denied_reply, normalize_command,
+    ADMIN_HELP, access_denied_reply, normalize_command,
     parse_allow_command, split_reply, split_user_identifier,
 )
 
@@ -19,10 +19,10 @@ class Commands(unittest.TestCase):
             with self.subTest(value=value),self.assertRaises(ValueError):
                 split_user_identifier(value)
     def test_allow(self):
-        self.assertEqual(parse_allow_command("/allow @Sample_User"),(None,"sample_user",False))
-        self.assertEqual(parse_allow_command("/adduser@ExampleBot\t100\tOWNER"),("100",None,True))
+        self.assertEqual(parse_allow_command("/allow @Sample_User"),(None,"sample_user"))
+        self.assertEqual(parse_allow_command("/adduser@ExampleBot\t100"),("100",None))
     def test_bad_allow(self):
-        for text in ("/allow", "/adduser @", "/allow @user admin", "/allow @user owner extra", "/help @user"):
+        for text in ("/allow", "/adduser @", "/allow @user admin", "/allow @user owner", "/allow @user owner extra", "/help @user"):
             with self.subTest(text=text),self.assertRaises(ValueError):
                 parse_allow_command(text)
 
@@ -42,5 +42,5 @@ class Replies(unittest.TestCase):
         self.assertIn("not authorized",access_denied_reply("/allow",None,True).lower())
         self.assertIn("/whoami",access_denied_reply("/help",None,True))
     def test_help(self):
-        for command in ("/whoami","/users","/allow","/adduser","/revoke"):
-            self.assertIn(command,USER_MANAGEMENT_HELP)
+        for command in ("/users","/allow","/adduser","/revoke"):
+            self.assertIn(command,ADMIN_HELP)

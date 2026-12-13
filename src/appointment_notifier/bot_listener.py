@@ -19,8 +19,9 @@ from .a2a import (
     get_agent_card,
 )
 from .bot_commands import (
-    USER_MANAGEMENT_HELP,
+    ADMIN_HELP,
     access_denied_reply,
+    can_manage_users,
     normalize_command,
     parse_allow_command,
     split_reply,
@@ -43,6 +44,7 @@ GENERAL_HELP = (
     "/help [visa|talos] - show command list or topic help\n"
     "/status - show watcher and system status\n"
     "/forget - erase your saved conversation history\n"
+    "/whoami - show your Telegram identifiers\n"
 )
 
 VISA_COMMANDS = (
@@ -68,15 +70,15 @@ TALOS_COMMANDS = (
     "/rpc <json> - run a raw A2A JSON-RPC 2.0 command\n"
 )
 
-HELP_TEXT = f"Commands:\n{GENERAL_HELP}\n{VISA_COMMANDS}\n{TALOS_COMMANDS}{USER_MANAGEMENT_HELP}"
+HELP_TEXT = f"Commands:\n{GENERAL_HELP}\n{VISA_COMMANDS}\n{TALOS_COMMANDS}"
 HELP_VISA = (
     "Visa bot: @usvisaavaibalitynotifierinbot\n\n"
-    f"{VISA_COMMANDS}\nGeneral commands:\n{GENERAL_HELP}{USER_MANAGEMENT_HELP}"
+    f"{VISA_COMMANDS}\nGeneral commands:\n{GENERAL_HELP}"
     "\nFor Talos and A2A commands, use @talosprotocolaibot."
 )
 HELP_TALOS = (
     "Talos bot: @talosprotocolaibot\n\n"
-    f"{TALOS_COMMANDS}\nGeneral commands:\n{GENERAL_HELP}{USER_MANAGEMENT_HELP}"
+    f"{TALOS_COMMANDS}\nGeneral commands:\n{GENERAL_HELP}"
     "\nFor visa appointment commands, use @usvisaavaibalitynotifierinbot."
 )
 HELP_BY_SCOPE = {"combined": HELP_TEXT, "visa": HELP_VISA, "talos": HELP_TALOS}
@@ -252,6 +254,8 @@ class TelegramBotCommandListener:
                 response = HELP_BY_SCOPE[self.scope]
                 if command == "/help" and sub_lower:
                     response = "Usage: /help [visa|talos]\n\n" + response
+            if can_manage_users(message, self.owner_chat_ids):
+                response = response.rstrip() + ADMIN_HELP
         elif command in {"/talos", "/scout"}:
             await self._dispatch_a2a_streaming(chat_id, subquery, domain="talos")
             return
@@ -293,11 +297,11 @@ class TelegramBotCommandListener:
         elif command == "/last":
             response = self._format_last()
         elif command == "/users":
-            response = self._owner_command(message, chat_id, self._format_users)
+            response = self._owner_command(message, self._format_users)
         elif command == "/allow":
-            response = self._owner_command(message, chat_id, lambda: self._allow_user(text))
+            response = self._owner_command(message, lambda: self._allow_user(text))
         elif command == "/revoke":
-            response = self._owner_command(message, chat_id, lambda: self._revoke_user(text))
+            response = self._owner_command(message, lambda: self._revoke_user(text))
         elif text.startswith("/"):
             response = (
                 "Unknown command.\n\n"
@@ -1071,20 +1075,19 @@ class TelegramBotCommandListener:
             label = " / ".join(parts)
             if user.get("display_name"):
                 label = f"{label} ({user['display_name']})"
-            if user.get("is_owner"):
+            if str(user.get("chat_id")) in self.owner_chat_ids:
                 label = f"{label} [owner]"
             lines.append(f"- {label}")
         return "\n".join(lines)
 
     def _allow_user(self, text: str) -> str:
         try:
-            chat_id, username, owner = parse_allow_command(text)
+            chat_id, username = parse_allow_command(text)
         except ValueError:
-            return "Usage: /allow <chat_id|@username> [owner] (alias: /adduser)"
-        self.store.ensure_bot_user(chat_id=chat_id, username=username, is_owner=owner)
+            return "Usage: /allow <chat_id|@username> (alias: /adduser)"
+        self.store.ensure_bot_user(chat_id=chat_id, username=username)
         label = f"@{username}" if username else chat_id
-        suffix = " as owner" if owner else ""
-        return f"Allowed {label}{suffix}."
+        return f"Allowed {label}."
 
     def _revoke_user(self, text: str) -> str:
         parts = text.split()
@@ -1100,10 +1103,9 @@ class TelegramBotCommandListener:
             return "No non-owner user was removed."
         return f"Revoked {parts[1]}."
 
-    def _owner_command(self, message: dict[str, Any], chat_id: str, handler: Any) -> str:
-        username = self._first_username(message)
-        if not self.store.bot_user_is_owner(chat_id=chat_id, username=username):
-            return "Only bot owners can manage users."
+    def _owner_command(self, message: dict[str, Any], handler: Any) -> str:
+        if not can_manage_users(message, self.owner_chat_ids):
+            return "Only bot owners can manage users in a private chat."
         return handler()
 
     def _api_json(self, method: str, params: dict[str, str]) -> dict[str, Any]:

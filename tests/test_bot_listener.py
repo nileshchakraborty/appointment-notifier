@@ -154,11 +154,10 @@ def test_rejects_unknown_chat_and_username(tmp_path):
 
 def test_owner_can_allow_and_revoke_user(tmp_path):
     listener = _listener(tmp_path)
-    owner_message = {"from": {"username": "owner"}}
+    owner_message = {"chat": {"id": 1422400397, "type": "private"}, "from": {"id": 1422400397}}
 
     response = listener._owner_command(
         owner_message,
-        "1422400397",
         lambda: listener._allow_user("/allow @new_friend"),
     )
     assert response == "Allowed @new_friend."
@@ -166,7 +165,6 @@ def test_owner_can_allow_and_revoke_user(tmp_path):
 
     response = listener._owner_command(
         owner_message,
-        "1422400397",
         lambda: listener._revoke_user("/revoke @new_friend"),
     )
     assert response == "Revoked @new_friend."
@@ -177,12 +175,11 @@ def test_non_owner_cannot_manage_users(tmp_path):
     listener = _listener(tmp_path)
 
     response = listener._owner_command(
-        {"from": {"username": "ni301192"}},
-        "999",
+        {"chat": {"id": 999, "type": "private"}, "from": {"id": 999, "username": "ni301192"}},
         lambda: listener._allow_user("/allow @new_friend"),
     )
 
-    assert response == "Only bot owners can manage users."
+    assert response == "Only bot owners can manage users in a private chat."
     assert not listener._is_authorized({"from": {"username": "new_friend"}}, "999")
 
 
@@ -234,8 +231,8 @@ def test_help_command_lists_supported_commands(tmp_path):
         listener._handle_update(
             {
                 "message": {
-                    "chat": {"id": 1422400397},
-                    "from": {"username": "someone_else"},
+                    "chat": {"id": 1422400397, "type": "private"},
+                    "from": {"id": 1422400397},
                     "text": "/help",
                 }
             }

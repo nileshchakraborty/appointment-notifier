@@ -22,25 +22,32 @@ def split_user_identifier(value: str) -> tuple[str | None, str | None]:
     raise ValueError('Usage: Valid username or non-zero integer')
 
 
-def parse_allow_command(command: str) -> tuple[str | None, str | None, bool]:
+def parse_allow_command(command: str) -> tuple[str | None, str | None]:
     tokens = command.split()
-    if len(tokens) not in (2, 3):
-        raise ValueError('Usage: /allow <user> [owner]')
-    normalized_command = normalize_command(tokens[0])
-    if normalized_command != '/allow':
-        raise ValueError('Usage: /allow <user> [owner]')
-    chat_id, username = split_user_identifier(tokens[1])
-    if len(tokens) == 3:
-        if tokens[2].casefold() != 'owner':
-            raise ValueError('Usage: /allow <user> [owner]')
-        return (chat_id, username, True)
-    return (chat_id, username, False)
+    if len(tokens) != 2 or normalize_command(tokens[0]) != "/allow":
+        raise ValueError("Usage: /allow <chat_id|@username>")
+    return split_user_identifier(tokens[1])
 
-USER_MANAGEMENT_HELP = (
-    "\nUser management:\n"
-    "/whoami - show your Telegram identifiers\n"
+
+def can_manage_users(message: dict, owner_chat_ids: set[str]) -> bool:
+    """Authorize only explicitly configured personal IDs in their private chat."""
+    chat = message.get("chat")
+    sender = message.get("from")
+    if not isinstance(chat, dict) or not isinstance(sender, dict):
+        return False
+    if chat.get("type") != "private" or "sender_chat" in message:
+        return False
+    chat_id = chat.get("id")
+    sender_id = sender.get("id")
+    if type(chat_id) is not int or type(sender_id) is not int:
+        return False
+    return sender_id > 0 and chat_id == sender_id and str(sender_id) in owner_chat_ids
+
+
+ADMIN_HELP = (
+    "\n\nUser management:\n"
     "/users - list allowed users (owner only)\n"
-    "/allow <chat_id|@username> [owner] - add a user (owner only)\n"
+    "/allow <chat_id|@username> - add a user (owner only)\n"
     "/adduser - alias for /allow (owner only)\n"
     "/revoke <chat_id|@username> - remove a non-owner (owner only)\n"
 )
@@ -51,7 +58,7 @@ def access_denied_reply(command: str, identity: str | None, private: bool) -> st
         return None
     if command == "/whoami":
         return identity
-    return "You are not authorized to use this bot. Use /whoami and ask a bot owner to /allow your chat ID or @username."
+    return "You are not authorized to use this bot. Use /whoami and share your chat ID or @username with a bot owner to request access."
 
 
 def split_reply(text: str, limit: int = 4000) -> list[str]:

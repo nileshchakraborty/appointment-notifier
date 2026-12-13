@@ -335,7 +335,7 @@ Look for `message.chat.id` in the JSON response. Put that value in `.env`:
 TELEGRAM_ALERT_ENABLED=true
 TELEGRAM_BOT_TOKEN=123456:replace-with-real-token
 TELEGRAM_ALERT_CHAT_ID=123456789
-# Optional bootstrap users. Owners can manage users from Telegram commands.
+# Optional bootstrap users. Set manager IDs separately from ordinary access.
 TELEGRAM_BOT_ALLOWED_USERNAMES=friend_username
 TELEGRAM_BOT_OWNER_CHAT_ID=123456789
 ```
@@ -349,7 +349,7 @@ set +a
 appointment-notifier test-notify
 ```
 
-The same bot stores allowed command users in SQLite. On startup it seeds that table from `TELEGRAM_ALERT_CHAT_ID`, `TELEGRAM_BOT_ALLOWED_USERNAMES`, `TELEGRAM_BOT_OWNER_CHAT_ID`, and `TELEGRAM_BOT_OWNER_USERNAMES`, so keep your own numeric chat id in `TELEGRAM_BOT_OWNER_CHAT_ID` as a recovery path.
+The same bot stores allowed command users in SQLite. On startup it seeds that table from `TELEGRAM_ALERT_CHAT_ID`, `TELEGRAM_BOT_ALLOWED_USERNAMES`, `TELEGRAM_BOT_OWNER_CHAT_ID`, and `TELEGRAM_BOT_OWNER_USERNAMES`, and `TELEGRAM_BOT_OWNER_CHAT_ID` also controls who can manage access. Keep your personal numeric ID there. To authorize another manager, add their personal numeric ID to that comma-separated setting on the relevant bot and restart it.
 
 ```text
 /current
@@ -360,18 +360,18 @@ The same bot stores allowed command users in SQLite. On startup it seeds that ta
 /status
 /whoami
 /users
-/allow <chat_id|@username> [owner]
-/adduser <chat_id|@username> [owner]
+/allow <chat_id|@username>
+/adduser <chat_id|@username>
 /revoke <chat_id|@username>
 /help
 ```
 
-`/current` returns the current boolean availability state. `/last` returns the last known availability timestamp/source. Authorized users can send normal text or use `/ask` to chat with the local model. `/forget` deletes that Telegram chat's bounded conversation history. `/adduser` is an alias for `/allow`. `/users`, `/allow`, `/adduser`, and `/revoke` are owner-only. `/revoke` will not remove owner rows.
+`/current` returns the current boolean availability state. `/last` returns the last known availability timestamp/source. Authorized users can send normal text or use `/ask` to chat with the local model. `/forget` deletes that Telegram chat's bounded conversation history. `/adduser` is an alias for `/allow`. `/users`, `/allow`, `/adduser`, and `/revoke` require a private chat from a configured manager. A regular access grant or a username entry does not confer management rights. `/revoke` will not remove owner rows.
 
 Private chats without access receive guidance instead of a silent response.
 `/whoami` remains available there so users can share their ID with an owner.
-Scoped help includes user-management commands; long command replies are split
-without dropping content. Invalid user identifiers return usage guidance.
+Help lists user-management commands only for configured managers in private
+chats. Long command replies are split without dropping content. Invalid user identifiers return usage guidance.
 
 Users added by `/allow @username` must first send `/start` to the bot in a
 private chat. Telegram does not provide a private chat ID from a username

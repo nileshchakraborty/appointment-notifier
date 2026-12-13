@@ -71,14 +71,25 @@ def test_unauthorized_group_messages_remain_ignored(bot):
     assert sent == []
 
 
-@pytest.mark.parametrize('scope', ['visa', 'talos', 'combined'])
-def test_help_shows_user_management_aliases_for_every_scope(bot, scope):
+@pytest.mark.parametrize("scope", ["visa", "talos", "combined"])
+@pytest.mark.parametrize("command", ["/help", "/help visa", "/help talos", "/help invalid", "/start"])
+@pytest.mark.parametrize("role", ["manager", "member", "unauthorized", "group"])
+def test_help_only_shows_admin_commands_to_private_managers(bot, scope, command, role):
     listener, sent = bot
     listener.scope = scope
-    asyncio.run(listener._handle_update(update('/help')))
-    text = sent[-1][1]['text']
-    for command in ('/whoami', '/users', '/allow', '/adduser', '/revoke'):
-        assert command in text
+    actor = {"manager": 100, "member": 200, "unauthorized": 300, "group": -400}[role]
+    if role == "group":
+        listener.store.ensure_bot_user(chat_id=str(actor))
+        message = update(command, actor=actor, kind="supergroup")
+        message["message"]["from"]["id"] = 100
+    else:
+        message = update(command, actor=actor)
+    asyncio.run(listener._handle_update(message))
+
+    text = sent[-1][1]["text"]
+    assert "/whoami" in text
+    for admin_command in ("/users", "/allow", "/adduser", "/revoke"):
+        assert (admin_command in text) == (role == "manager")
 
 
 @pytest.mark.parametrize('command', [
@@ -156,3 +167,25 @@ def test_help_selects_topic_or_scope(bot, scope, topic):
     assert reply.startswith("Usage:") == (topic == "invalid")
     assert "/status - " in reply and "/forget - " in reply
     assert len(reply.encode("utf-16-le")) // 2 <= 4000
+
+
+def test_only_configured_private_id_can_grant_access(bot):
+    listener, sent = bot
+    listener.store.ensure_bot_user(chat_id="200", username="former_owner", is_owner=True)
+    listener.store.ensure_bot_user(chat_id="-400", is_owner=True)
+    attempts = [
+        update("/adduser @candidate", actor=200),
+        update("/allow @candidate", actor=-400, kind="supergroup"),
+        update("/adduser @candidate"),
+        update("/allow @candidate owner"),
+    ]
+    attempts[2]["message"]["from"] = {"id": 200, "username": "former_owner"}
+    for attempt in attempts:
+        asyncio.run(listener._handle_update(attempt))
+        assert not listener.store.bot_user_allowed(chat_id=None, username="candidate")
+        assert "Only bot owners" in sent[-1][1]["text"] or "Usage:" in sent[-1][1]["text"]
+
+    listener.owner_chat_ids.add("200")
+    asyncio.run(listener._handle_update(update("/allow @candidate", actor=200)))
+    assert sent[-1][1]["text"] == "Allowed @candidate."
+    assert not listener.store.bot_user_is_owner(chat_id=None, username="candidate")
