@@ -1,5 +1,17 @@
 # October 22 Pi outage and Fedora migration
 
+## November 9 Fedora low-battery Telegram alert
+
+The Talos bot checks `/sys/class/power_supply` once per minute. Below 15%
+while discharging, it sends one warning to the configured owner chat IDs and
+records delivery in SQLite. It rearms at 20%; failed sends retry. The code was
+installed on Fedora on November 3, and `talos-telegram.service` was enabled,
+active, and using its private token file. A clearly labeled test message was
+accepted by Telegram. On November 9 `getMe` succeeded and the service was
+active. A real below-15% battery event has not occurred in this test, so that
+trigger remains unverified. The bot log shows intermittent Telegram polling
+connection resets, followed by retries; monitor delivery if the battery falls.
+
 ## November 1 Fedora reachability and Talos bot incident
 
 Fedora is a headless Apple MacBookPro16,1 running Fedora 44 KDE. The host did

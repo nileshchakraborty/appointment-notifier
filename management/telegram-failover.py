@@ -10,6 +10,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from appointment_notifier.app import AppointmentNotifierApp
+from appointment_notifier.battery_alert import BatteryAlert
 from appointment_notifier.bot_listener import TelegramBotCommandListener
 from appointment_notifier.chat import OllamaChatService
 from appointment_notifier.config import load_settings
@@ -86,6 +87,15 @@ async def main() -> None:
 
     listener._api_json = api_json
     tasks = [asyncio.create_task(listener.run(), name=f"{scope} bot listener")]
+    if scope == "talos":
+        battery_alert = BatteryAlert(
+            store,
+            lambda chat_id, message: listener._api_json(
+                "sendMessage", {"chat_id": chat_id, "text": message}
+            ),
+            bot_settings.owner_chat_ids or bot_settings.chat_ids,
+        )
+        tasks.append(asyncio.create_task(battery_alert.run(), name="Fedora battery alert"))
     if scope == "visa":
         notifier = build_notifier(
             bot_settings, settings.email, settings.sms, settings.whatsapp,
